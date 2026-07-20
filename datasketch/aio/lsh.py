@@ -1,8 +1,3 @@
-"""Asynchronous MinHash LSH implementation.
-
-This module provides AsyncMinHashLSH for use with async storage backends
-like MongoDB (via motor) and Redis (via redis.asyncio).
-"""
 
 import asyncio
 import pickle
@@ -19,31 +14,6 @@ from datasketch.storage import _random_name, unordered_storage
 
 
 class AsyncMinHashLSH:
-    """Asynchronous MinHashLSH index.
-
-    :param float threshold: see :class:`datasketch.MinHashLSH`.
-    :param int num_perm: see :class:`datasketch.MinHashLSH`.
-    :param weights: see :class:`datasketch.MinHashLSH`.
-    :type weights: tuple(float, float)
-    :param tuple params: see :class:`datasketch.MinHashLSH`.
-    :param dict storage_config: New type of storage service - aiomongo - to use for storing
-                                hashtables and keys are implemented.
-                                If storage_config is None aiomongo storage will be used.
-    :param prepickle (bool, optional): If True, all keys are pickled to bytes before
-            insertion. If None, a default value is chosen based on the
-            `storage_config`.
-    For example usage see :ref:`minhash_lsh_async`.
-
-    Example of supported storage configuration:
-
-    .. code-block:: python
-
-        MONGO = {"type": "aiomongo", "basename": "base_name_1", "mongo": {"host": "localhost", "port": 27017}}
-
-    .. note::
-        * For main functionality of LSH algorithm see :class:`datasketch.MinHashLSH`.
-        * For additional information see :ref:`minhash_lsh_at_scale` and :ref:`minhash_lsh_async`
-    """
 
     def __init__(
         self,
@@ -89,20 +59,13 @@ class AsyncMinHashLSH:
         self.hashranges = [(i * self.r, (i + 1) * self.r) for i in range(self.b)]
         self.hashtables = None
         self.keys = None
-        # The permutation scheme of the indexed MinHash, learned from the
-        # first insert. Note that an index attached to pre-existing external
-        # storage re-learns the scheme on its first insert.
         self._minhash_scheme: Optional[str] = None
 
         self._lock = asyncio.Lock()
         self._initialized = False
 
     async def __async_init(self):
-        async with self._lock:
-            if not self._initialized:
-                await self.init_storages()
-            self._initialized = True
-        return self
+        pass
 
     def __await__(self):
         return self.__async_init().__await__()
@@ -131,124 +94,30 @@ class AsyncMinHashLSH:
 
     @property
     def batch_size(self):
-        return self._batch_size
+        pass
 
     @batch_size.setter
     def batch_size(self, value):
-        if self.keys is not None:
-            self.keys.batch_size = value
-        else:
-            raise AttributeError("AsyncMinHashLSH is not initialized.")
-
-        for t in self.hashtables:
-            t.batch_size = value
-
-        self._batch_size = value
+        pass
 
     async def _create_storages(self):
-        if self._storage_config["type"] == "aioredis":
-            name_ordered = b"".join([self._basename, b"_keys"])
-            fs = (
-                async_unordered_storage(
-                    config=self._storage_config,
-                    name=b"".join([self._basename, b"_bucket_", bytes([i])]),
-                )
-                for i in range(self.b)
-            )
-        else:
-            name_ordered = "".join([self._basename.decode("utf-8"), "_keys"])
-            fs = (
-                async_unordered_storage(
-                    config=self._storage_config, name="".join([self._basename.decode("utf-8"), "_bucket_", str(i)])
-                )
-                for i in range(self.b)
-            )
-
-        fs = chain(fs, (async_ordered_storage(self._storage_config, name=name_ordered),))
-        storages = await asyncio.gather(*fs)
-        *self.hashtables, self.keys = storages
+        pass
 
     async def init_storages(self):
-        if self.keys is None:
-            await self._create_storages()
+        pass
 
     async def close(self):
-        """Cleanup client resources and disconnect from AsyncMinHashLSH storage."""
-        async with self._lock:
-            for t in self.hashtables:
-                await t.close()
-
-            if self.keys is not None:
-                await self.keys.close()
-
-            self._initialized = False
+        pass
 
     async def insert(self, key, minhash, check_duplication=True):
         """See :class:`datasketch.MinHashLSH`."""
         await self._insert(key, minhash, check_duplication=check_duplication, buffer=False)
 
     def insertion_session(self, batch_size=10000):
-        """Create a asynchronous context manager for fast insertion in index.
-
-        :param int batch_size: the size of chunks to use in insert_session mode (default=10000).
-
-        :return: datasketch.aio.lsh.AsyncMinHashLSHInsertionSession
-
-        Example:
-            .. code-block:: python
-
-                import asyncio
-                from datasketch.aio import AsyncMinHashLSH
-                from datasketch import MinHash
-
-                async def main():
-                    storage_config = {"type": "aiomongo", "mongo": {"host": "localhost", "port": 27017}}
-                    async with AsyncMinHashLSH(
-                        storage_config=storage_config, threshold=0.5, num_perm=16, prepickle=True
-                    ) as lsh:
-                        async with lsh.insertion_session(batch_size=1000) as session:
-                            m = MinHash(num_perm=16)
-                            m.update(b"data")
-                            await session.insert("key", m)
-
-                asyncio.run(main())
-
-        """
-        return AsyncMinHashLSHInsertionSession(self, batch_size=batch_size)
+        pass
 
     def delete_session(self, batch_size=10000):
-        """Create a asynchronous context manager for fast removal of keys
-        from index.
-
-        :param int batch_size: the size of chunks to use in delete_session mode (default=10000).
-
-        :return: datasketch.aio.lsh.AsyncMinHashLSHDeleteSession
-
-        Example:
-            .. code-block:: python
-
-                import asyncio
-                from datasketch.aio import AsyncMinHashLSH
-                from datasketch import MinHash
-
-                async def main():
-                    storage_config = {"type": "aiomongo", "mongo": {"host": "localhost", "port": 27017}}
-                    async with AsyncMinHashLSH(
-                        storage_config=storage_config, threshold=0.5, num_perm=16, prepickle=True
-                    ) as lsh:
-                        # Insert some data first
-                        m = MinHash(num_perm=16)
-                        m.update(b"data")
-                        await lsh.insert("key1", m)
-
-                        # Delete using session
-                        async with lsh.delete_session(batch_size=100) as session:
-                            await session.remove("key1")
-
-                asyncio.run(main())
-
-        """
-        return AsyncMinHashLSHDeleteSession(self, batch_size=batch_size)
+        pass
 
     async def _insert(self, key, minhash, check_duplication=True, buffer=False):
         if len(minhash) != self.h:
@@ -262,8 +131,6 @@ class AsyncMinHashLSH:
         if self.prepickle:
             key = pickle.dumps(key)
 
-        # `key` is already pickled at this point under prepickle=True; call the
-        # storage primitive directly so we don't re-pickle through has_key().
         if check_duplication and await self.keys.has_key(key):
             raise ValueError("The given key already exists")
         Hs = [self._H(minhash.hashvalues[start:end]) for start, end in self.hashranges]
@@ -275,19 +142,7 @@ class AsyncMinHashLSH:
         await asyncio.gather(*fs)
 
     async def query(self, minhash):
-        """See :class:`datasketch.MinHashLSH`."""
-        if len(minhash) != self.h:
-            raise ValueError("Expecting minhash with length %d, got %d" % (self.h, len(minhash)))
-        _check_scheme_consistency(getattr(self, "_minhash_scheme", None), minhash)
-
-        fs = (
-            hashtable.get(self._H(minhash.hashvalues[start:end]))
-            for (start, end), hashtable in zip(self.hashranges, self.hashtables)
-        )
-        candidates = frozenset(chain.from_iterable(await asyncio.gather(*fs)))
-        if self.prepickle:
-            return [pickle.loads(key) for key in candidates]
-        return list(candidates)
+        pass
 
     async def has_key(self, key):
         """See :class:`datasketch.MinHashLSH`."""
@@ -303,8 +158,6 @@ class AsyncMinHashLSH:
         if self.prepickle:
             key = pickle.dumps(key)
 
-        # `key` is already pickled here; call storage primitives directly so
-        # the existence check, lookup, and deletes all use the stored form.
         if not await self.keys.has_key(key):
             raise ValueError("The given key does not exist")
 
@@ -316,54 +169,23 @@ class AsyncMinHashLSH:
         await self.keys.remove(key, buffer=buffer)
 
     async def is_empty(self):
-        """See :class:`datasketch.MinHashLSH`."""
-        for t in self.hashtables:
-            if await t.size() == 0:
-                return True
-        return False
+        pass
 
     @staticmethod
     def _H(hs):
         return bytes(hs.byteswap().data)
 
     async def _query_b(self, minhash, b):
-        if len(minhash) != self.h:
-            raise ValueError("Expecting minhash with length %d, got %d" % (self.h, len(minhash)))
-        _check_scheme_consistency(getattr(self, "_minhash_scheme", None), minhash)
-        if b > len(self.hashtables):
-            raise ValueError("b must be less or equal to the number of hash tables")
-        fs = []
-        for (start, end), hashtable in zip(self.hashranges[:b], self.hashtables[:b]):
-            H = self._H(minhash.hashvalues[start:end])
-            if await hashtable.has_key(H):
-                fs.append(hashtable.get(H))
-        candidates = set(chain.from_iterable(await asyncio.gather(*fs)))
-        if self.prepickle:
-            return {pickle.loads(key) for key in candidates}
-        return candidates
+        pass
 
     async def get_counts(self):
-        """See :class:`datasketch.MinHashLSH`."""
-        fs = (hashtable.itemcounts() for hashtable in self.hashtables)
-        return await asyncio.gather(*fs)
+        pass
 
     async def get_subset_counts(self, *keys):
-        """See :class:`datasketch.MinHashLSH`."""
-        # Keys in storage are pickled when prepickle is enabled, so we have to
-        # pickle the query keys to match the stored representation.
-        if self.prepickle:
-            keys = tuple(pickle.dumps(key) for key in keys)
-        key_set = list(set(keys))
-        hashtables = [unordered_storage({"type": "dict"}) for _ in range(self.b)]
-        Hss = await self.keys.getmany(*key_set)
-        for key, Hs in zip(key_set, Hss):
-            for H, hashtable in zip(Hs, hashtables):
-                hashtable.insert(H, key)
-        return [hashtable.itemcounts() for hashtable in hashtables]
+        pass
 
 
 class AsyncMinHashLSHInsertionSession:
-    """Context manager for batch insertion."""
 
     def __init__(self, lsh: AsyncMinHashLSH, batch_size: int):
         self.lsh = lsh
@@ -376,8 +198,7 @@ class AsyncMinHashLSHInsertionSession:
         await self.close()
 
     async def close(self):
-        fs = chain((self.lsh.keys.empty_buffer(),), (hashtable.empty_buffer() for hashtable in self.lsh.hashtables))
-        await asyncio.gather(*fs)
+        pass
 
     async def insert(self, key, minhash, check_duplication=True):
         """See :class:`datasketch.MinHashLSH`."""
@@ -385,7 +206,6 @@ class AsyncMinHashLSHInsertionSession:
 
 
 class AsyncMinHashLSHDeleteSession:
-    """Context manager for batch removal of keys."""
 
     def __init__(self, lsh: AsyncMinHashLSH, batch_size: int):
         self.lsh = lsh
@@ -398,8 +218,7 @@ class AsyncMinHashLSHDeleteSession:
         await self.close()
 
     async def close(self):
-        fs = chain((self.lsh.keys.empty_buffer(),), (hashtable.empty_buffer() for hashtable in self.lsh.hashtables))
-        await asyncio.gather(*fs)
+        pass
 
     async def remove(self, key):
         """Remove key from LSH index."""

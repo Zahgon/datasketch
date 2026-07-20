@@ -59,51 +59,6 @@ def _optimal_param(threshold, num_perm, max_r, xq, false_positive_weight, false_
 
 
 class MinHashLSHEnsemble:
-    """The :ref:`minhash_lsh_ensemble` index. It supports
-    :ref:`containment` queries.
-    The implementation is based on
-    `E. Zhu et al. <http://www.vldb.org/pvldb/vol9/p1185-zhu.pdf>`_.
-
-    Args:
-        threshold (float): The Containment threshold between 0.0 and
-            1.0. The initialized LSH Ensemble will be optimized for the threshold by
-            minizing the false positive and false negative.
-        num_perm (int): The number of permutation functions used
-            by the MinHash to be indexed. For weighted MinHash, this
-            is the sample size (`sample_size`).
-        num_part (int): The number of partitions in LSH Ensemble.
-        m (int): The memory usage factor: an LSH Ensemble uses approximately
-            `m` times more memory space than a MinHash LSH with the same number of
-            sets indexed. The higher the `m` the better the accuracy.
-        weights (Tuple[float, float]): Used to adjust the relative importance of
-            minizing false positive and false negative when optimizing
-            for the Containment threshold. Similar to the `weights` parameter
-            in :class:`datasketch.MinHashLSH`.
-        storage_config (Optional[Dict]): Type of storage service to use for storing
-            hashtables and keys.
-            `basename` is an optional property whose value will be used as the prefix to
-            stored keys. If this is not set, a random string will be generated instead. If you
-            set this, you will be responsible for ensuring there are no key collisions.
-        prepickle (Optional[bool]): If True, all keys are pickled to bytes before
-            insertion. If None, a default value is chosen based on the
-            `storage_config`.
-
-    Note:
-        Using more partitions (`num_part`) leads to better accuracy, at the
-        expense of slower query performance.
-        This is different from `the paper`_ and the `Go implementation`_, in which
-        more partitions leads to better accuracy AND faster query performance,
-        due to parallelism.
-
-    Note:
-        More information about the parameter `m` can be found in the
-        `Go implementation`_
-        of LSH Ensemble, in which `m` is named `MaxK`.
-
-    .. _`Go implementation`: https://github.com/ekzhu/lshensemble
-    .. _`the paper`: http://www.vldb.org/pvldb/vol9/p1185-zhu.pdf
-
-    """
 
     def __init__(
         self,
@@ -131,7 +86,6 @@ class MinHashLSHEnsemble:
         self.h = num_perm
         self.m = m
         rs = self._init_optimal_params(weights)
-        # Initialize multiple LSH indexes for each partition
         storage_config = storage_config if storage_config else {"type": "dict"}
         basename = storage_config.get("basename", _random_name(11))
         self.indexes = [
@@ -169,17 +123,13 @@ class MinHashLSHEnsemble:
             ],
             dtype=int,
         )
-        # Find all unique r
         rs = set()
         for _, r in self.params:
             rs.add(r)
         return rs
 
     def _get_optimal_param(self, x, q):
-        i = np.searchsorted(self.xqs, float(x) / float(q), side="left")
-        if i == len(self.params):
-            i = i - 1
-        return self.params[i]
+        pass
 
     def _get_storage_config(self, basename, base_config, partition, r):
         config = dict(base_config)
@@ -187,71 +137,10 @@ class MinHashLSHEnsemble:
         return config
 
     def index(self, entries: Iterable[tuple[Hashable, MinHash, int]]) -> None:
-        """Index all sets given their keys, MinHashes, and sizes.
-        It can be called only once after the index is created.
-
-        Args:
-            entries (Iterable[tuple[Hashable, MinHash, int]]): An iterable of
-                tuples, each must be in the form of ``(key, minhash, size)``,
-                where ``key`` is the unique
-                identifier of a set, ``minhash`` is the MinHash of the set,
-                and ``size`` is the size or number of unique items in the set.
-
-        Raises:
-            ValueError: If the index is not empty or ``entries`` is empty.
-
-        """
-        if not self.is_empty():
-            raise ValueError("Cannot call index again on a non-empty index")
-        if not isinstance(entries, list):
-            queue = deque()
-            for key, minhash, size in entries:
-                if size <= 0:
-                    raise ValueError("Set size must be positive")
-                queue.append((key, minhash, size))
-            entries = list(queue)
-        if len(entries) == 0:
-            raise ValueError("entries is empty")
-        # Create optimal partitions.
-        sizes, counts = np.array(sorted(Counter(e[2] for e in entries).most_common())).T
-        partitions = optimal_partitions(sizes, counts, len(self.indexes))
-        for i, (lower, upper) in enumerate(partitions):
-            self.lowers[i], self.uppers[i] = lower, upper
-        # Insert into partitions.
-        entries.sort(key=lambda e: e[2])
-        curr_part = 0
-        for key, minhash, size in entries:
-            u = self.uppers[curr_part]
-            if size > u:
-                curr_part += 1
-            for r in self.indexes[curr_part]:
-                self.indexes[curr_part][r].insert(key, minhash)
+        pass
 
     def query(self, minhash: MinHash, size: int) -> Generator[Hashable, None, None]:
-        """Giving the MinHash and size of the query set, retrieve
-        keys that references sets with containment with respect to
-        the query set greater than the threshold.
-
-        Args:
-            minhash (MinHash): The MinHash of the query set.
-            size (int): The size (number of unique items) of the query set.
-
-        Returns:
-            Generator[Hashable, None, None]: an iterator of keys.
-
-        """
-        for i, index in enumerate(self.indexes):
-            u = self.uppers[i]
-            if u is None:
-                continue
-            b, r = self._get_optimal_param(u, size)
-            # The permutation-scheme guard lives in the inner MinHashLSH
-            # (_query_b calls _check_scheme_consistency), so it is checked
-            # lazily as this generator is iterated and only for partitions
-            # that have had an insert. A query reaching only empty partitions
-            # returns nothing regardless, so it cannot yield wrong results.
-            for key in index[r]._query_b(minhash, b):
-                yield key
+        pass
 
     def __contains__(self, key: Hashable) -> bool:
         """Args:
@@ -264,11 +153,7 @@ class MinHashLSHEnsemble:
         return any(any(key in index[r] for r in index) for index in self.indexes)
 
     def is_empty(self) -> bool:
-        """Returns:
-        bool: Check if the index is empty.
-
-        """
-        return all(all(index[r].is_empty() for r in index) for index in self.indexes)
+        pass
 
 
 if __name__ == "__main__":

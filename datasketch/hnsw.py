@@ -13,17 +13,8 @@ import numpy as np
 
 
 class _Layer:
-    """A graph layer in the HNSW index. This is a dictionary-like object
-    that maps a key to a dictionary of neighbors.
-
-    Args:
-        key (Hashable): The first key to insert into the graph.
-
-    """
 
     def __init__(self, key: Hashable) -> None:
-        # self._graph[key] contains a {j: dist} dictionary,
-        # where j is a neighbor of key and dist is distance.
         self._graph: dict[Hashable, dict[Hashable, float]] = {key: {}}
 
     def __contains__(self, key: Hashable) -> bool:
@@ -64,18 +55,9 @@ class _Layer:
 
 
 class _LayerWithReversedEdges(_Layer):
-    """A graph layer in the HNSW index that also maintains reverse edges.
-
-    Args:
-        key (Hashable): The first key to insert into the graph.
-
-    """
 
     def __init__(self, key: Hashable) -> None:
-        # self._graph[key] contains a {j: dist} dictionary,
-        # where j is a neighbor of key and dist is distance.
         self._graph: dict[Hashable, dict[Hashable, float]] = {key: {}}
-        # self._reverse_edges[key] contains a set of neighbors of key.
         self._reverse_edges: dict[Hashable, set] = {}
 
     def __setitem__(self, key: Hashable, value: dict[Hashable, float]) -> None:
@@ -117,7 +99,6 @@ class _LayerWithReversedEdges(_Layer):
 
 
 class _Node:
-    """A node in the HNSW graph."""
 
     def __init__(self, key: Hashable, point: np.ndarray, is_deleted=False) -> None:
         self.key = key
@@ -144,66 +125,6 @@ class _Node:
 
 
 class HNSW(MutableMapping):
-    """Hierarchical Navigable Small World (HNSW) graph index for approximate
-    nearest neighbor search. This implementation is based on the paper
-    "Efficient and robust approximate nearest neighbor search using Hierarchical
-    Navigable Small World graphs" by Yu. A. Malkov, D. A. Yashunin (2016),
-    `<https://arxiv.org/abs/1603.09320>`_.
-
-    Args:
-        distance_func: A function that takes two vectors and returns a float
-            representing the distance between them.
-        m (int): The number of neighbors to keep for each node.
-        ef_construction (int): The number of neighbors to consider during
-            construction.
-        m0 (Optional[int]): The number of neighbors to keep for each node at
-            the 0th level. If None, defaults to 2 * m.
-        seed (Optional[int]): The random seed to use for the random number
-            generator.
-        reverse_edges (bool): Whether to maintain reverse edges in the graph.
-            This speeds up hard remove (:meth:`remove`) but increases memory
-            usage and slows down :meth:`insert`.
-
-    Examples:
-        Create an HNSW index with Euclidean distance and insert 1000 random
-        vectors of dimension 10.
-
-        .. code-block:: python
-
-            from datasketch.hnsw import HNSW
-            import numpy as np
-
-            data = np.random.random_sample((1000, 10))
-            index = HNSW(distance_func=lambda x, y: np.linalg.norm(x - y))
-            for i, d in enumerate(data):
-                index.insert(i, d)
-
-            # Query the index for the 10 nearest neighbors of the first vector.
-            index.query(data[0], k=10)
-
-        Create an HNSW index with Jaccard distance and insert 1000 random
-        sets of 10 elements each.
-
-        .. code-block:: python
-
-            from datasketch.hnsw import HNSW
-            import numpy as np
-
-            # Each set is represented as a 10-element vector of random integers
-            # between 0 and 100.
-            # Deduplication is handled by the distance function.
-            data = np.random.randint(0, 100, size=(1000, 10))
-            jaccard_distance = lambda x, y: (
-                1.0 - float(len(np.intersect1d(x, y, assume_unique=False))) / float(len(np.union1d(x, y)))
-            )
-            index = HNSW(distance_func=jaccard_distance)
-            for i, d in enumerate(data):
-                index[i] = d
-
-            # Query the index for the 10 nearest neighbors of the first set.
-            index.query(data[0], k=10)
-
-    """
 
     def __init__(
         self,
@@ -265,10 +186,7 @@ class HNSW(MutableMapping):
         return (key for key in self._nodes if not self._nodes[key].is_deleted)
 
     def reversed(self) -> Iterator[Hashable]:
-        """Return a reverse iterator over the keys of the index that were not
-        soft-removed.
-        """
-        return (key for key in reversed(self._nodes) if not self._nodes[key].is_deleted)
+        pass
 
     def __eq__(self, __value: object) -> bool:
         """Return True only if the index parameters, random states, keys, points
@@ -276,7 +194,6 @@ class HNSW(MutableMapping):
         """
         if not isinstance(__value, HNSW):
             return False
-        # Check if the index parameters are equal.
         if (
             self._distance_func != __value._distance_func
             or self._m != __value._m
@@ -286,7 +203,6 @@ class HNSW(MutableMapping):
             or self._entry_point != __value._entry_point
         ):
             return False
-        # Check if the random states are equal.
         rand_state_1 = self._random.get_state()
         rand_state_2 = __value._random.get_state()
         for i in range(len(rand_state_1)):
@@ -296,8 +212,6 @@ class HNSW(MutableMapping):
             else:
                 if rand_state_1[i] != rand_state_2[i]:
                     return False
-        # Check if keys and points are equal.
-        # Note that deleted points are compared too.
         return (
             all(key in self._nodes for key in __value._nodes)
             and all(key in __value._nodes for key in self._nodes)
@@ -320,14 +234,10 @@ class HNSW(MutableMapping):
         return ((key, node.point) for key, node in self._nodes.items() if not node.is_deleted)
 
     def keys(self) -> Iterator[Hashable]:
-        """Return an iterator of the keys of the index points that were not
-        soft-removed.
-        """
-        return (key for key in self._nodes if not self._nodes[key].is_deleted)
+        pass
 
     def values(self) -> Iterator[np.ndarray]:
-        """Return an iterator of the index points that were not soft-removed."""
-        return (node.point for node in self._nodes.values() if not node.is_deleted)
+        pass
 
     def pop(self, key: Hashable, default: Optional[np.ndarray] = None, hard: bool = False) -> np.ndarray:
         """If key is in the index, remove it and return its associated point,
@@ -343,30 +253,7 @@ class HNSW(MutableMapping):
         return point
 
     def popitem(self, last: bool = True, hard: bool = False) -> tuple[Hashable, np.ndarray]:
-        """Remove and return a (key, point) pair from the index. Pairs are
-        returned in LIFO order if `last` is true or FIFO order if false.
-        If the index is empty or all points are soft-removed, raise KeyError.
-
-        Note:
-            In versions of Python before 3.7, the order of items in the index
-            is not guaranteed. This method will remove and return an arbitrary
-            (key, point) pair.
-
-        """
-        if not self._nodes:
-            raise KeyError("popitem(): index is empty")
-        if last:
-            key = next(
-                (key for key in reversed(self._nodes) if not self._nodes[key].is_deleted),
-                None,
-            )
-        else:
-            key = next((key for key in self._nodes if not self._nodes[key].is_deleted), None)
-        if key is None:
-            raise KeyError("popitem(): index is empty")
-        point = self._nodes[key].point
-        self.remove(key, hard=hard)
-        return key, point
+        pass
 
     def clear(self) -> None:
         """Clear the index of all data points. This will not reset the random
@@ -438,15 +325,7 @@ class HNSW(MutableMapping):
             self.insert(key, point)
 
     def setdefault(self, key: Hashable, default: np.ndarray) -> np.ndarray:
-        """If key is in the index and it was not soft-removed, return
-        its associated point. If not, insert
-        key with a value of default and return default. default cannot be None.
-        """
-        if default is None:
-            raise ValueError("Default value cannot be None.")
-        if key not in self._nodes or self._nodes[key].is_deleted:
-            self.insert(key, default)
-        return self._nodes[key]
+        pass
 
     def insert(
         self,
@@ -474,45 +353,31 @@ class HNSW(MutableMapping):
                 self._nodes[key].is_deleted = False
             self._update(key, new_point, ef)
             return
-        # level is the level at which we insert the element.
         if level is None:
             level = int(-np.log(self._random.random_sample()) * self._level_mult)
         self._nodes[key] = _Node(key, new_point)
         if self._entry_point is not None:  # The HNSW is not empty, we have an entry point
             dist = self._distance_func(new_point, self._nodes[self._entry_point].point)
             point = self._entry_point
-            # For all levels in which we dont have to insert elem,
-            # we search for the closest neighbor using greedy search.
             for layer in reversed(self._graphs[level + 1 :]):
                 point, dist = self._search_ef1(new_point, point, dist, layer, allow_soft_deleted=True)
-            # Entry points for search at each level to insert.
             entry_points = [(-dist, point)]
             for layer in reversed(self._graphs[: level + 1]):
-                # Maximum number of neighbors to keep at this level.
                 level_m = self._m if layer is not self._graphs[0] else self._m0
-                # Search this layer for neighbors to insert, and update entry points
-                # for the next level.
                 entry_points = self._search_base_layer(new_point, entry_points, layer, ef, allow_soft_deleted=True)
-                # Insert the new node into the graph with out-going edges.
-                # We prune the out-going edges to keep only the top level_m neighbors.
                 layer[key] = {
                     p: d for d, p in self._heuristic_prune([(-mdist, p) for mdist, p in entry_points], level_m)
                 }
-                # For each neighbor of the new node, we insert the new node as a neighbor.
                 for neighbor_key, dist in layer[key].items():
                     layer[neighbor_key] = {
                         p: d
-                        # We prune the edges to keep only the top level_m neighbors
-                        # based on heuristic.
                         for d, p in self._heuristic_prune(
                             [(d, p) for p, d in layer[neighbor_key].items()] + [(dist, key)],
                             level_m,
                         )
                     }
-        # For all levels above the current level, we create an empty graph.
         for _ in range(len(self._graphs), level + 1):
             self._graphs.append(self._layer_class(key))
-            # We set the entry point for each new level to be the new node.
             self._entry_point = key
 
     def _update(self, key: Hashable, new_point: np.ndarray, ef: int) -> None:
@@ -529,25 +394,19 @@ class HNSW(MutableMapping):
         """
         if key not in self._nodes:
             raise KeyError(key)
-        # Update the point.
         self._nodes[key].point = new_point
-        # If the entry point is the only point in the index, we do not need to
-        # update the index.
         if self._entry_point == key and len(self._nodes) == 1:
             return
         for layer in self._graphs:
             if key not in layer:
                 break
             layer_m = self._m if layer is not self._graphs[0] else self._m0
-            # Create a set of points in the 2nd-degree neighborhood of the key.
             neighborhood_keys = set([key])
             for p in layer[key]:
                 neighborhood_keys.add(p)
                 for p2 in layer[p]:
                     neighborhood_keys.add(p2)
             for p in layer[key]:
-                # For each neighbor of the key, we connects it with the top ef
-                # neighbors in the 2nd-degree neighborhood of the key.
                 cands = []
                 elem_to_keep = min(ef, len(neighborhood_keys) - 1)
                 for candidate_key in neighborhood_keys:
@@ -573,33 +432,26 @@ class HNSW(MutableMapping):
         entry_points = [(-entry_point_dist, entry_point)]
         for layer in reversed(self._graphs):
             if key not in layer:
-                # Greedy search for the closest neighbor from the highest layer down.
                 entry_point, entry_point_dist = self._search_ef1(
                     new_point,
                     entry_point,
                     entry_point_dist,
                     layer,
-                    # We allow soft-deleted points to be returned and used as entry point.
                     allow_soft_deleted=True,
                     key_to_hard_delete=key_to_delete,
                 )
                 entry_points = [(-entry_point_dist, entry_point)]
             else:
-                # Search for the neighbors at this layer using ef search.
                 level_m = self._m if layer is not self._graphs[0] else self._m0
                 entry_points = self._search_base_layer(
                     new_point,
                     entry_points,
                     layer,
                     ef + 1,  # We add 1 to ef to account for the point itself.
-                    # We allow soft-deleted points to be returned and used as entry point
-                    # and neighbor candidates.
                     allow_soft_deleted=True,
                     key_to_hard_delete=key_to_delete,
                 )
-                # Filter out the updated node itself.
                 filtered_candidates = [(-md, p) for md, p in entry_points if p != key]
-                # Update the out-going edges of the updated node at this level.
                 layer[key] = {p: d for d, p in self._heuristic_prune(filtered_candidates, level_m)}
 
     def query(
@@ -608,43 +460,7 @@ class HNSW(MutableMapping):
         k: Optional[int] = None,
         ef: Optional[int] = None,
     ) -> list[tuple[Hashable, float]]:
-        """Search for the k nearest neighbors of the query point.
-
-        Args:
-            query_point (np.ndarray): The query point.
-            k (Optional[int]): The number of neighbors to return. If None, return
-                all neighbors found.
-            ef (Optional[int]): The number of neighbors to consider during search.
-                If None, use the construction ef.
-
-        Returns:
-            list[Tuple[Hashable, float]]: A list of (key, distance) pairs for the k
-                nearest neighbors of the query point.
-
-        Raises:
-            ValueError: If the entry point is not found.
-
-        """
-        if ef is None:
-            ef = self._ef_construction
-        if self._entry_point is None:
-            raise ValueError("Entry point not found.")
-        entry_point_dist = self._distance_func(query_point, self._nodes[self._entry_point].point)
-        entry_point = self._entry_point
-        # Search for the closest neighbor from the highest level to the 2nd
-        # level using greedy search.
-        for layer in reversed(self._graphs[1:]):
-            entry_point, entry_point_dist = self._search_ef1(query_point, entry_point, entry_point_dist, layer)
-        # Search for the neighbors at the base layer using ef search.
-        candidates = self._search_base_layer(query_point, [(-entry_point_dist, entry_point)], self._graphs[0], ef)
-        if k is not None:
-            # If k is specified, we return the k nearest neighbors.
-            candidates = heapq.nlargest(k, candidates)
-        else:
-            # Otherwise, we return all neighbors found.
-            candidates.sort(reverse=True)
-        # Return the neighbors as a list of (id, distance) pairs.
-        return [(key, -mdist) for mdist, key in candidates]
+        pass
 
     def _search_ef1(
         self,
@@ -678,27 +494,18 @@ class HNSW(MutableMapping):
         best = entry_point
         best_dist = entry_point_dist
         while candidates:
-            # Pop the closest node from the heap.
             dist, curr = heapq.heappop(candidates)
             if dist > best_dist:
-                # Terminate the search if the distance to the current closest node
-                # is larger than the distance to the best node.
                 break
-            # Find the neighbors of the current node
             neighbors = [p for p in layer[curr] if p not in visited]
             visited.update(neighbors)
             dists = [self._distance_func(query_point, self._nodes[p].point) for p in neighbors]
             for p, d in zip(neighbors, dists):
-                # Update the best node if we find a closer node.
                 if d < best_dist:
                     if (not allow_soft_deleted and self._nodes[p].is_deleted) or (p == key_to_hard_delete):
-                        # If the neighbor has been deleted or to be hard-deleted,
-                        # we don't update the best node but we continue to
-                        # explore the neighbor's neighbors.
                         pass
                     else:
                         best, best_dist = p, d
-                    # Add the neighbor to the heap.
                     heapq.heappush(candidates, (d, p))
         return best, best_dist
 
@@ -737,43 +544,30 @@ class HNSW(MutableMapping):
             points if necessary.
 
         """
-        # candidates is a heap of (distance, key) pairs.
         candidates = [(-mdist, p) for mdist, p in entry_points]
         heapq.heapify(candidates)
 
         visited = set(p for _, p in entry_points)
         while candidates:
-            # Pop the closest node from the heap.
             dist, curr_key = heapq.heappop(candidates)
 
-            # If the neighbor has been marked as deleted, we ,
 
-            # Terminate the search if the distance to the current closest node
-            # is larger than the distance to the best node.
             closet_dist = -entry_points[0][0]
             if dist > closet_dist:
                 break
-            # Find the neighbors of the current node
             neighbors = [p for p in layer[curr_key] if p not in visited]
             visited.update(neighbors)
             dists = [self._distance_func(query_point, self._nodes[p].point) for p in neighbors]
             for p, dist in zip(neighbors, dists):
                 if (not allow_soft_deleted and self._nodes[p].is_deleted) or (p == key_to_hard_delete):
                     if dist <= closet_dist:
-                        # If the neighbor has been deleted or to be deleted,
-                        # we add it to the heap to explore its neighbors but
-                        # do not add it to the entry points.
                         heapq.heappush(candidates, (dist, p))
                 elif len(entry_points) < ef:
                     heapq.heappush(candidates, (dist, p))
-                    # If we have not found enough neighbors, we add the neighbor
-                    # to the heap.
                     heapq.heappush(entry_points, (-dist, p))
                     closet_dist = -entry_points[0][0]
                 elif dist <= closet_dist:
                     heapq.heappush(candidates, (dist, p))
-                    # If we have found enough neighbors, we replace the worst
-                    # neighbor with the neighbor if the neighbor is closer.
                     heapq.heapreplace(entry_points, (-dist, p))
                     closet_dist = -entry_points[0][0]
 
@@ -795,16 +589,12 @@ class HNSW(MutableMapping):
 
         """
         if len(candidates) < max_size:
-            # If the number of entry points is smaller than max_size, we return
-            # all entry points.
             return candidates
-        # candidates is a heap of (distance, key) pairs.
         heapq.heapify(candidates)
         pruned = []
         while candidates:
             if len(pruned) >= max_size:
                 break
-            # Pop the closest node from the heap.
             candidate_dist, candidate_key = heapq.heappop(candidates)
             good = True
             for _, selected_key in pruned:
@@ -907,9 +697,6 @@ class HNSW(MutableMapping):
         if not self._nodes or key not in self._nodes:
             raise KeyError(key)
         if self._entry_point == key:
-            # If the point is the entry point, we re-assign the entry point
-            # to the next point in the highest layer besides the point to be
-            # deleted.
             new_entry_point = None
             for layer in reversed(list(self._graphs)):
                 new_entry_point = next(
@@ -918,31 +705,23 @@ class HNSW(MutableMapping):
                 )
                 if new_entry_point is not None:
                     break
-                # As the layer is going to be empty after deletion, we remove it.
                 self._graphs.pop()
             if new_entry_point is None:
-                # If the point to be deleted is the only point in the index,
-                # we clear the index.
                 self.clear()
                 return
-            # Update the entry point.
             self._entry_point = new_entry_point
         if ef is None:
             ef = self._ef_construction
 
-        # Soft remove.
         self._nodes[key].is_deleted = True
         if not hard:
             return
 
-        # Hard remove.
-        # Find all points that have out-going edges pointing to the deleted point.
         keys_to_update = set()
         for layer in self._graphs:
             if key not in layer:
                 break
             keys_to_update.update(layer.get_reverse_edges(key))
-        # Re-assign edges for these points.
         for key_to_update in keys_to_update:
             self._repair_connections(
                 key_to_update,
@@ -950,59 +729,14 @@ class HNSW(MutableMapping):
                 ef,
                 key_to_delete=key,
             )
-        # Remove the point to be deleted from the grpah.
         for layer in self._graphs:
             if key not in layer:
                 break
             del layer[key]
-        # Remove the point from the index.
         del self._nodes[key]
 
     def clean(self, ef: Optional[int] = None) -> None:
-        """Remove all soft removed points from the index.
-
-        Args:
-            ef (Optional[int]): The number of neighbors to consider during
-                re-assignment. If None, use the construction ef.
-
-        """
-        keys_to_remove = list(key for key in self._nodes if self._nodes[key].is_deleted)
-        for key in keys_to_remove:
-            self.remove(key, ef=ef, hard=True)
+        pass
 
     def merge(self, other: HNSW) -> HNSW:
-        """Create a new index by merging the current index with another index.
-        The new index will contain all points from both indexes.
-        If a point exists in both, the point from the other index will be used.
-        The new index will have the same parameters as the current index and
-        a copy of the current index's random state.
-
-        Args:
-            other (HNSW): The other index to merge with.
-
-        Returns:
-            HNSW: A new index containing all points from both indexes.
-
-        Example:
-
-            .. code-block:: python
-
-                from datasketch.hnsw import HNSW
-                import numpy as np
-
-                data1 = np.random.random_sample((1000, 10))
-                data2 = np.random.random_sample((1000, 10))
-                index1 = HNSW(distance_func=lambda x, y: np.linalg.norm(x - y))
-                index2 = HNSW(distance_func=lambda x, y: np.linalg.norm(x - y))
-
-                # Batch insert data into the indexes.
-                index1.update({i: d for i, d in enumerate(data1)})
-                index2.update({i + len(data1): d for i, d in enumerate(data2)})
-
-                # Merge the indexes.
-                index = index1.merge(index2)
-
-        """
-        new_index = self.copy()
-        new_index.update(other)
-        return new_index
+        pass

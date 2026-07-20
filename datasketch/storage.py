@@ -104,7 +104,6 @@ def unordered_storage(config, name=None) -> "UnorderedStorage":
 
 
 class Storage(ABC):
-    """Base class for key, value containers where the values are sequences."""
 
     def __getitem__(self, key):
         return self.get(key)
@@ -136,7 +135,7 @@ class Storage(ABC):
         pass
 
     def getmany(self, *keys):
-        return [self.get(key) for key in keys]
+        pass
 
     @abstractmethod
     def insert(self, key, *vals, **kwargs):
@@ -170,32 +169,23 @@ class Storage(ABC):
 
     @property
     def buffer_size(self) -> int:
-        return getattr(self, "_buffer_size", 50000)
+        pass
 
     @buffer_size.setter
     def buffer_size(self, value: int):
-        self._buffer_size = value
+        pass
 
     def status(self):
-        return {"keyspace_size": len(self)}
+        pass
 
     def empty_buffer(self):
         pass
 
     def add_to_select_buffer(self, keys):
-        """Query keys and add them to internal buffer."""
-        if not hasattr(self, "_select_buffer"):
-            self._select_buffer = self.getmany(*keys)
-        else:
-            self._select_buffer.extend(self.getmany(*keys))
+        pass
 
     def collect_select_buffer(self):
-        """Return buffered query results."""
-        if not hasattr(self, "_select_buffer"):
-            return []
-        buffer = list(self._select_buffer)
-        del self._select_buffer[:]
-        return buffer
+        pass
 
 
 class OrderedStorage(Storage):
@@ -207,15 +197,12 @@ class UnorderedStorage(Storage):
 
 
 class DictListStorage(OrderedStorage):
-    """A wrapper class around ``defaultdict(list)`` enabling
-    it to support an API consistent with `Storage`.
-    """
 
     def __init__(self, config):
         self._dict = defaultdict(list)
 
     def keys(self):
-        return self._dict.keys()
+        pass
 
     def get(self, key):
         return self._dict.get(key, [])
@@ -231,23 +218,16 @@ class DictListStorage(OrderedStorage):
         self._dict[key].extend(vals)
 
     def size(self):
-        return len(self._dict)
+        pass
 
     def itemcounts(self, **kwargs):
-        """Returns a dict where the keys are the keys of the container.
-        The values are the *lengths* of the value sequences stored
-        in this container.
-        """
-        return {k: len(v) for k, v in self._dict.items()}
+        pass
 
     def has_key(self, key):
         return key in self._dict
 
 
 class DictSetStorage(UnorderedStorage, DictListStorage):
-    """A wrapper class around ``defaultdict(set)`` enabling
-    it to support an API consistent with `Storage`.
-    """
 
     def __init__(self, config):
         self._dict = defaultdict(set)
@@ -262,7 +242,6 @@ class DictSetStorage(UnorderedStorage, DictListStorage):
 if cassandra is not None:
 
     class CassandraSharedSession:
-        """Cassandra session shared across all storage instances."""
 
         __session = None
         __session_buffer = None
@@ -282,7 +261,6 @@ if cassandra is not None:
             replication = kwargs["replication"]
 
             if cls.__session is None:
-                # Allow dependency injection
                 session = kwargs.get("session")
                 if session is None:
                     cluster = c_cluster.Cluster(seeds)
@@ -313,7 +291,6 @@ if cassandra is not None:
             return cls.__session_select_buffer
 
     class CassandraClient:
-        """Cassandra Client."""
 
         MIN_TOKEN = -(2**63)
 
@@ -383,11 +360,7 @@ if cassandra is not None:
             """
             self._buffer_size = buffer_size
             self._session = CassandraSharedSession.get_session(**cassandra_params)
-            # This timestamp generator allows us to sort different values for the same key
             self._ts = c_cluster.MonotonicTimestampGenerator()
-            # Each table (hashtable or key table is handled by a different storage; to increase
-            # throughput it is possible to share a single buffer so the chances of a flush
-            # are increased.
             if cassandra_params.get("shared_buffer", False):
                 self._statements_and_parameters = CassandraSharedSession.get_buffer()
                 self._select_statements_and_parameters_with_decoders = CassandraSharedSession.get_select_buffer()
@@ -395,19 +368,15 @@ if cassandra is not None:
                 self._statements_and_parameters = []
                 self._select_statements_and_parameters_with_decoders = []
 
-            # Both bucket tables and keys tables use byte strings as keys and values.
-            # Since prepickle=False requires bytes, we use one Cassandra table for both types.
             if b"bucket" in name:
                 basename, _, ret = name.split(b"_", 2)
                 name = basename + b"_bucket_" + binascii.hexlify(ret)
             table_name = "lsh_" + name.decode("ascii")
 
-            # Drop the table if are instructed to do so
             if cassandra_params.get("drop_tables", False):
                 self._session.execute(self.QUERY_DROP_TABLE.format(table_name))
             self._session.execute(self.QUERY_CREATE_TABLE.format(table_name))
 
-            # Prepare all the statements for this table
             self._stmt_insert = self._session.prepare(self.QUERY_INSERT.format(table_name))
             self._stmt_upsert = self._session.prepare(self.QUERY_UPSERT.format(table_name))
             self._stmt_get_keys = self._session.prepare(self.QUERY_GET_KEYS.format(table_name))
@@ -419,20 +388,11 @@ if cassandra is not None:
 
         @property
         def buffer_size(self):
-            """Get the buffer size.
-
-            :rtype: int
-            :return: the buffer size
-            """
-            return self._buffer_size
+            pass
 
         @buffer_size.setter
         def buffer_size(self, value):
-            """Set the buffer size and propagate it to the underlying client.
-
-            :param int value: buffer size
-            """
-            self._buffer_size = value
+            pass
 
         @staticmethod
         def split_sequence(iterable, size):
@@ -496,9 +456,7 @@ if cassandra is not None:
 
         def empty_buffer(self):
             """Empty the buffer of statements and parameters."""
-            # copy the underlying list in a python2/3 compatible way
             buffer = list(self._statements_and_parameters)
-            # delete the actual elements in a python2/3 compatible way
             del self._statements_and_parameters[:]
             self._execute(buffer)
 
@@ -559,58 +517,13 @@ if cassandra is not None:
                 self._execute(statements_and_parameters)
 
         def get_keys(self):
-            """Get all the keys.
-
-            Note: selecting all keys in Cassandra via "SELECT DISTINCT key FROM table" is bound to
-                time out since all nodes need to be contacted. To avoid this, we paginate through
-                all keys using the TOKEN function. In this way we issue several different queries
-                which alone can not time out.
-
-            :rtype: set[byte|str]
-            :return: the set of all keys
-            """
-            min_token = self.MIN_TOKEN
-            keys = set([])
-            while True:
-                rows = self._session.execute(self._stmt_get_keys, (min_token, self.PAGE_SIZE))
-                if not rows:
-                    break
-                for r in rows:
-                    keys.add(r.key)
-                    min_token = r.f_token + 1
-            return keys
+            pass
 
         def add_to_select_buffer(self, keys):
-            """Buffer query statements and parameters with decoders to be used on returned data.
-
-            :param iterable[byte|str] keys: the keys
-            """
-            statements_and_parameters_with_decoders = [
-                ((self._stmt_get, (key,)), (lambda x: x, lambda x: x)) for key in keys
-            ]
-            self._select_statements_and_parameters_with_decoders.extend(statements_and_parameters_with_decoders)
+            pass
 
         def collect_select_buffer(self):
-            """Perform buffered select queries.
-
-            :return: list of list of query results
-            """
-            if not self._select_statements_and_parameters_with_decoders:
-                return []
-            # copy the underlying list in a python2/3 compatible way
-            buffer = list(self._select_statements_and_parameters_with_decoders)
-            # delete the actual elements in a python2/3 compatible way
-            del self._select_statements_and_parameters_with_decoders[:]
-            statements_and_parameters, decoders = zip(*buffer)
-
-            query_results = self._select(statements_and_parameters)
-            ret = []
-            for rows, (_key_decoder, val_decoder) in zip(query_results, decoders):
-                values = []
-                for row in rows:
-                    values.append((val_decoder(row.value), row.ts))
-                ret.append([x[0] for x in sorted(values, key=operator.itemgetter(1))])
-            return ret
+            pass
 
         def select(self, keys):
             """Select all values for the given keys.
@@ -627,14 +540,7 @@ if cassandra is not None:
             return {k: [x[0] for x in sorted(v, key=operator.itemgetter(1))] for k, v in ret.items()}
 
         def select_count(self, keys):
-            """Count the values for each of the provided keys.
-
-            :param iterable[byte|str] keys: list of keys
-            :rtype: dict[byte|str,int]
-            :return: the number of values per key
-            """
-            statements_and_parameters = [(self._stmt_get_count, (key,)) for key in keys]
-            return {row.key: row.count for rows in self._select(statements_and_parameters) for row in rows}
+            pass
 
         def one(self, key):
             """Select one single value of the given key.
@@ -650,12 +556,6 @@ if cassandra is not None:
             return None
 
     class CassandraStorage:
-        """Storage implementation using Cassandra.
-
-        Note: like other implementations, each storage has its own client. Unlike other
-            implementations, all storage instances share one session and can potentially share the
-            same buffer.
-        """
 
         DEFAULT_BUFFER_SIZE = 5000
 
@@ -706,21 +606,11 @@ if cassandra is not None:
 
         @property
         def buffer_size(self):
-            """Get the buffer size.
-
-            :rtype: int
-            :return: the buffer size
-            """
-            return self._buffer_size
+            pass
 
         @buffer_size.setter
         def buffer_size(self, value):
-            """Set the buffer size and propagate it to the underlying client.
-
-            :param int value: buffer size
-            """
-            self._buffer_size = value
-            self._client.buffer_size = value
+            pass
 
         def __getstate__(self):
             """Get a pickable state by removing unpickable objects.
@@ -741,32 +631,22 @@ if cassandra is not None:
             self.__init__(self._config, name=self._name, buffer_size=self._buffer_size)
 
     class CassandraListStorage(OrderedStorage, CassandraStorage):
-        """OrderedStorage storage implementation using Cassandra as backend.
-
-        Note: Since we need to (i) select and delete values by both 'key' and by 'key and value',
-            and (ii) allow duplicate values, we store a monotonically increasing timestamp as
-            additional value.
-        """
 
         def keys(self):
-            """Implement interface."""
-            return self._client.get_keys()
+            pass
 
         def get(self, key):
             """Implement interface."""
             return self._client.select([key]).get(key, [])
 
         def getmany(self, *keys):
-            """Implement interface."""
-            return self._client.select(keys).values()
+            pass
 
         def add_to_select_buffer(self, keys):
-            """Implement interface."""
-            self._client.add_to_select_buffer(keys)
+            pass
 
         def collect_select_buffer(self):
-            """Implement interface."""
-            return self._client.collect_select_buffer()
+            pass
 
         def insert(self, key, *vals, **kwargs):
             """Implement interface."""
@@ -784,12 +664,10 @@ if cassandra is not None:
             self._client.delete(key, val, buffer)
 
         def size(self):
-            """Implement interface."""
-            return len(self.keys())
+            pass
 
         def itemcounts(self):
-            """Implement interface."""
-            return self._client.select_count(self.keys())
+            pass
 
         def has_key(self, key):
             """Implement interface."""
@@ -800,11 +678,6 @@ if cassandra is not None:
             self._client.empty_buffer()
 
     class CassandraSetStorage(UnorderedStorage, CassandraListStorage):
-        """OrderedStorage storage implementation using Cassandra as backend.
-
-        Note: since we are interested in keeping duplicates or ordered data, we upsert the data
-            ignoring what the timestamp actually means.
-        """
 
         def get(self, key):
             """Implement interface and override super-class."""
@@ -819,12 +692,6 @@ if cassandra is not None:
 if redis is not None:
 
     class RedisBuffer(redis.client.Pipeline):
-        """A bufferized version of `redis.pipeline.Pipeline`.
-
-        The only difference from the conventional pipeline object is the
-        ``_buffer_size``. Once the buffer is longer than the buffer size,
-        the pipeline is automatically executed, and the buffer cleared.
-        """
 
         def __init__(self, connection_pool, response_callbacks, transaction, buffer_size, shard_hint=None):
             self._buffer_size = buffer_size
@@ -832,11 +699,11 @@ if redis is not None:
 
         @property
         def buffer_size(self):
-            return self._buffer_size
+            pass
 
         @buffer_size.setter
         def buffer_size(self, value):
-            self._buffer_size = value
+            pass
 
         def execute_command(self, *args, **kwargs):
             if len(self.command_stack) >= self._buffer_size:
@@ -844,35 +711,6 @@ if redis is not None:
             super(RedisBuffer, self).execute_command(*args, **kwargs)
 
     class RedisStorage:
-        """Base class for Redis-based storage containers.
-
-        Args:
-            config (dict): Redis storage units require a configuration
-                of the form::
-
-                    storage_config = {
-                        "type": "redis",
-                        "redis": {"host": "localhost", "port": 6379},
-                        "redis_buffer": {"transaction": True},
-                    }
-
-                one can refer to system environment variables via::
-
-                    storage_config={
-                        'type': 'redis',
-                        'redis': {
-                            'host': {'env': 'REDIS_HOSTNAME',
-                                     'default':'localhost'},
-                            'port': 6379}
-                        },
-                        'redis_buffer': {'transaction': True}
-                    }
-
-            name (bytes, optional): A prefix to namespace all keys in
-                the database pertaining to this storage container.
-                If None, a random name will be chosen.
-
-        """
 
         def __init__(self, config, name=None):
             self.config = config
@@ -892,12 +730,11 @@ if redis is not None:
 
         @property
         def buffer_size(self):
-            return self._buffer_size
+            pass
 
         @buffer_size.setter
         def buffer_size(self, value):
-            self._buffer_size = value
-            self._buffer.buffer_size = value
+            pass
 
         def redis_key(self, key):
             if isinstance(key, str):
@@ -907,12 +744,6 @@ if redis is not None:
         def _parse_config(self, config):
             cfg = {}
             for key, value in config.items():
-                # If the value is a plain str, we will use the value
-                # If the value is a dict, we will extract the name of an environment
-                # variable stored under 'env' and optionally a default, stored under
-                # 'default'.
-                # (This is useful if the database relocates to a different host
-                # during the lifetime of the LSH object)
                 if isinstance(value, dict) and "env" in value:
                     value = os.getenv(value["env"], value.get("default", None))
                 cfg[key] = value
@@ -920,15 +751,12 @@ if redis is not None:
 
         def __getstate__(self):
             state = self.__dict__.copy()
-            # We cannot pickle the connection objects, they get recreated
-            # upon unpickling
             state.pop("_redis")
             state.pop("_buffer")
             return state
 
         def __setstate__(self, state):
             self.__dict__ = state
-            # Reconnect here
             self.__init__(self.config, name=self._name)
 
     class RedisListStorage(OrderedStorage, RedisStorage):
@@ -936,25 +764,19 @@ if redis is not None:
             RedisStorage.__init__(self, config, name=name)
 
         def keys(self):
-            return self._redis.hkeys(self._name)
+            pass
 
         def redis_keys(self):
-            return self._redis.hvals(self._name)
+            pass
 
         def status(self):
-            status = self._parse_config(self.config["redis"])
-            status.update(Storage.status(self))
-            return status
+            pass
 
         def get(self, key):
             return self._get_items(self._redis, self.redis_key(key))
 
         def getmany(self, *keys):
-            pipe = self._redis.pipeline()
-            pipe.multi()
-            for key in keys:
-                self._get_items(pipe, self.redis_key(key))
-            return pipe.execute()
+            pass
 
         @staticmethod
         def _get_items(r, k):
@@ -982,10 +804,6 @@ if redis is not None:
                     self._redis.hdel(self._name, redis_key)
 
         def insert(self, key, *vals, **kwargs):
-            # Using buffer=True outside of an `insertion_session`
-            # could lead to inconsistencies, because those
-            # insertion will not be processed until the
-            # buffer is cleared
             buffer = kwargs.pop("buffer", False)
             if buffer:
                 self._insert(self._buffer, key, *vals)
@@ -998,27 +816,20 @@ if redis is not None:
             r.rpush(redis_key, *values)
 
         def size(self):
-            return self._redis.hlen(self._name)
+            pass
 
         def itemcounts(self):
-            pipe = self._redis.pipeline()
-            pipe.multi()
-            ks = self.keys()
-            for k in ks:
-                self._get_len(pipe, self.redis_key(k))
-            return dict(zip(ks, pipe.execute()))
+            pass
 
         @staticmethod
         def _get_len(r, k):
-            return r.llen(k)
+            pass
 
         def has_key(self, key):
             return self._redis.hexists(self._name, key)
 
         def empty_buffer(self):
             self._buffer.execute()
-            # To avoid broken pipes, recreate the connection
-            # objects upon emptying the buffer
             self.__init__(self.config, name=self._name)
 
     class RedisSetStorage(UnorderedStorage, RedisListStorage):
@@ -1046,9 +857,8 @@ if redis is not None:
 
         @staticmethod
         def _get_len(r, k):
-            return r.scard(k)
+            pass
 
 
 def _random_name(length):
-    # For use with Redis, we return bytes
     return "".join(random.choice(string.ascii_lowercase) for _ in range(length)).encode("utf8")

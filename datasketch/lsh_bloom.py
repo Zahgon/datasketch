@@ -53,20 +53,6 @@ def _optimal_param(threshold, num_perm, false_positive_weight, false_negative_we
 if pybloomfilter is not None:
 
     class BloomTable:
-        """Interface to a Bloom Filter meant to model a single band of the MinHash signature matrix.
-
-        Args:
-                item_count (int): Number of items expected to be inserted
-                    (size of dataset). Used to create Bloom filter.
-                fp (float): False positive rate for Bloom filter in (0,1).
-                band_size (int): Size of band from MinHash signature matrix
-                    this filter is meant to model.
-                fname (str): File path where Bloom filter will be saved. If this file
-                    already exists, will initialize the Bloom filter from this path.
-                max_size (int): Maximum number of elements we should plan to insert
-                    into this Bloom filter. Upper bounds the size of the Bloom filter.
-
-        """
 
         def __init__(self, item_count: int, fp: float, band_size: int, fname: Optional[str] = None):
             self.r = band_size
@@ -78,12 +64,7 @@ if pybloomfilter is not None:
                 self.bloom_filter = pybloomfilter.BloomFilter(capacity=item_count, error_rate=fp, filename=self.fname)
 
         def sync(self):
-            if self.fname is not None:
-                self.bloom_filter.sync()
-            else:
-                warnings.warn(
-                    "Attempting to save in-memory Bloom filter, this is a no-op.", RuntimeWarning, stacklevel=2
-                )
+            pass
 
         def assert_size(self, hashvalues: list[int]):
             if not len(hashvalues) == self.r:
@@ -92,11 +73,6 @@ if pybloomfilter is not None:
                 )
 
         def _band_hash(self, hashvalues) -> int:
-            # https://en.wikipedia.org/wiki/Universal_hashing#Hashing_vectors
-            # as the hashvalues are the result of a universal hashing function,
-            # their sum is also a universal hash function.
-            # Sum in uint64 regardless of the MinHash scheme's value width so
-            # the result is deterministic across numpy versions and schemes.
             x = np.sum(np.asarray(hashvalues, dtype=np.uint64), dtype=np.uint64)
             return int(x % _mersenne_prime)
 
@@ -111,15 +87,7 @@ if pybloomfilter is not None:
             self.bloom_filter.add(self._band_hash(hashvalues))
 
         def query(self, hashvalues: list[int]) -> bool:
-            """Takes as input the indices for a single band and queries them against the corresponding arrays
-            returns True if the each query returns True, otherwise returns False.
-
-            Args:
-                    hashvalues (list[int]): The hashvalues from a single band of a MinHash object.
-
-            """
-            self.assert_size(hashvalues)
-            return self._band_hash(hashvalues) in self.bloom_filter
+            pass
 else:
 
     class BloomTable:
@@ -128,119 +96,6 @@ else:
 
 
 class MinHashLSHBloom:
-    """The :ref:`lsh_bloom` index.
-    It supports query with `Jaccard similarity`_ threshold.
-    Reference: `LSHBloom paper
-    <https://arxiv.org/abs/2411.04257>`_.
-
-    Args:
-            threshold (float): The Jaccard similarity threshold between 0.0 and
-                    1.0. The initialized LSH index will be optimized for the threshold by
-                    minizing the false positive and false negative.
-            num_perm (int): The number of permutation functions used
-                    by the MinHash to be indexed. For weighted MinHash, this
-                    is the sample size (`sample_size`).
-            n (int): The number of elements to be inserted (estimate of dataset size).
-            fp (float): The false positive rate for each Bloom filter. Must be in (0,1).
-            save_dir (str): The directory to save the Bloom filter index to. If Bloom filters
-                    already exist in this directory, the index will be loaded from here. If None,
-                    an in-memory index will be created - this index can not be persisted.
-            weights (Tuple[float, float]): Used to adjust the relative importance of
-                    minimizing false positive and false negative when optimizing
-                    for the Jaccard similarity threshold.
-                    `weights` is a tuple in the format of
-                    :code:`(false_positive_weight, false_negative_weight)`.
-            params (Optiona[Tuple[int, int]]): The LSH parameters (i.e., number of bands and size
-                    of each bands). This is used to bypass the parameter optimization
-                    step in the constructor. `threshold` and `weights` will be ignored
-                    if this is given.
-
-    Note:
-            This algorithm is a space optimized version of MinHashLSH.
-            For more details on :ref:`minhash_lsh`, see the documentation.
-
-            This algorithm uses Bloom filters to drastically reduce the space
-            that the LSH index occupies on disk. However, it loses the ability
-            to retrieve candidate duplicate keys. Rather, it can only tell you
-            whether a query set is a duplicate of a set that was inserted previously.
-            This enables scaling to datasets of many hundreds of millions or billions
-            of documents, but may not be appropriate for all use cases.
-
-    Examples:
-            Create an index with 128 permutation functions optimized for Jaccard
-            threshold 0.9:
-
-            .. code-block:: python
-
-                    from datasketch import MinHash, MinHashLSH
-
-                    set1 = set(
-                        [
-                            "minhash",
-                            "is",
-                            "a",
-                            "probabilistic",
-                            "data",
-                            "structure",
-                            "for",
-                            "estimating",
-                            "the",
-                            "similarity",
-                            "between",
-                            "datasets",
-                        ]
-                    )
-                    set2 = set(
-                        [
-                            "minhash",
-                            "is",
-                            "a",
-                            "probability",
-                            "data",
-                            "structure",
-                            "for",
-                            "estimating",
-                            "the",
-                            "similarity",
-                            "between",
-                            "documents",
-                        ]
-                    )
-                    set3 = set(
-                        [
-                            "minhash",
-                            "is",
-                            "probability",
-                            "data",
-                            "structure",
-                            "for",
-                            "estimating",
-                            "the",
-                            "similarity",
-                            "between",
-                            "documents",
-                        ]
-                    )
-
-                    m1 = MinHash(num_perm=128)
-                    m2 = MinHash(num_perm=128)
-                    m3 = MinHash(num_perm=128)
-                    for d in set1:
-                        m1.update(d.encode("utf8"))
-                    for d in set2:
-                        m2.update(d.encode("utf8"))
-                    for d in set3:
-                        m3.update(d.encode("utf8"))
-
-                    # Create LSHBloom index
-                    lsh = MinHashLSHBloom(threshold=0.5, num_perm=128, n=100, fp=0.0001, save_dir="./index/")
-                    lsh.insert(m2)
-                    lsh.insert(m3)
-
-                    # Query whether m1 is a duplicate according to the given threshold
-                    is_duplicate = lsh.query(m1)
-
-    """
 
     def __init__(
         self,
@@ -285,7 +140,6 @@ class MinHashLSHBloom:
         if self.b < 2:
             raise ValueError("The number of bands are too small (b < 2)")
 
-        # create a Bloom filter for each band in the signature matrix
         if save_dir is not None:
             os.makedirs(save_dir, exist_ok=True)
         self.hashtables = [
@@ -298,9 +152,6 @@ class MinHashLSHBloom:
             for i in range(self.b)
         ]
         self.hashranges = [(i * self.r, (i + 1) * self.r) for i in range(self.b)]
-        # The permutation scheme of the indexed MinHash, learned from the
-        # first insert. Note that an index restored from Bloom filter files
-        # re-learns the scheme on its first insert.
         self._minhash_scheme: Optional[str] = None
 
     def insert(self, minhash: MinHash):
@@ -324,64 +175,7 @@ class MinHashLSHBloom:
             hashtable.insert(H)
 
     def query(self, minhash) -> bool:
-        """Given the MinHash of the query set, determine
-        whether any previously inserted sets have
-        Jaccard similarity with the query that is
-        likely greater than the threshold.
-
-        Results are based on minhash segment collision
-        and are thus approximate.
-
-        Args:
-                minhash (MinHash): The MinHash of the query set.
-
-        Returns:
-                bool: Whether the item is a duplicate or not, based on the given threshold.
-
-        Example:
-
-                .. code-block:: python
-
-                        from datasketch import MinHash, MinHashLSHBloom
-                        import numpy as np
-
-                        # Generate 100 random MinHashes.
-                        minhashes = MinHash.bulk(np.random.randint(low=0, high=30, size=(100, 10)), num_perm=128)
-
-                        # Create LSHBloom index.
-                        lsh = MinHashLSHBloom(threshold=0.5, num_perm=128, n=100, fp=0.0001, save_dir="./index/")
-                        for i, m in enumerate(minhashes):
-                            lsh.insert(i, m)
-
-                        # Get the duplication result from LSHBloom.
-                        query = minhashes[0]
-                        is_duplicate = lsh.query(query)
-                        print(is_duplicate)
-
-                Output:
-
-                .. code-block::
-
-                        True
-
-                Note that although the threshold is set to 0.5, the results are not
-                guaranteed to be above 0.5 because the LSHBloom index is approximate and
-                the Jaccard similarity is estimated by MinHash.
-
-        """
-        if len(minhash) != self.h:
-            raise ValueError("Expecting minhash with length %d, got %d" % (self.h, len(minhash)))
-        _check_scheme_consistency(getattr(self, "_minhash_scheme", None), minhash)
-
-        # if we match in any band, this is a candidate pair
-        for (start, end), hashtable in zip(self.hashranges, self.hashtables):
-            H = minhash.hashvalues[start:end]
-            collision = hashtable.query(H)
-            if collision:
-                return True
-        return False
+        pass
 
     def sync(self):
-        logger.info("Saving Bloom Index...")
-        for table in self.hashtables:
-            table.sync()
+        pass

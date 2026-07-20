@@ -1,54 +1,13 @@
-"""Create optimal partition intervals for LSH Ensemble.
-
-    [l1, u1], [l2, u2], ...
-
-with all boundaries inclusive, using set size distribution.
-"""
 
 import numpy as np
 
 
 def _compute_nfp_uniform(l, u, cum_counts, sizes):
-    """Computes the expected number of false positives caused by using
-    u to approximate set sizes in the interval [l, u], assuming uniform
-    distribution of set sizes within the interval.
-
-    Args:
-        l: the lower bound on set sizes.
-        u: the upper bound on set sizes.
-        cum_counts: the complete cummulative distribution of set sizes.
-        sizes: the complete domain of set sizes.
-
-    Return (float): the expected number of false positives.
-
-    """
-    if l > u:
-        raise ValueError("l must be less or equal to u")
-    n = cum_counts[u] if l == 0 else cum_counts[u] - cum_counts[l - 1]
-    return n * float(sizes[u] - sizes[l]) / float(2 * sizes[u])
+    pass
 
 
 def _compute_nfps_uniform(cum_counts, sizes):
-    """Computes the matrix of expected false positives for all possible
-    sub-intervals of the complete domain of set sizes, assuming uniform
-    distribution of set_sizes within each sub-intervals.
-
-    Args:
-        cum_counts: the complete cummulative distribution of set sizes.
-        sizes: the complete domain of set sizes.
-
-    Return (np.array): the 2-D array of expected number of false positives
-        for every pair of [l, u] interval, where l is axis-0 and u is
-        axis-1.
-
-    """
-    nfps = np.zeros((len(sizes), len(sizes)))
-    # All u an l are inclusive bounds for intervals.
-    # Compute p = 1, the NFPs
-    for l in range(len(sizes)):
-        for u in range(l, len(sizes)):
-            nfps[l, u] = _compute_nfp_uniform(l, u, cum_counts, sizes)
-    return nfps
+    pass
 
 
 def _compute_nfp_real(l, u, counts, sizes):
@@ -84,8 +43,6 @@ def _compute_nfps_real(counts, sizes):
 
     """
     nfps = np.zeros((len(sizes), len(sizes)))
-    # All u an l are inclusive bounds for intervals.
-    # Compute p = 1, the NFPs
     for l in range(len(sizes)):
         for u in range(l, len(sizes)):
             nfps[l, u] = _compute_nfp_real(l, u, counts, sizes)
@@ -117,8 +74,6 @@ def _compute_best_partitions(num_part, sizes, nfps):
     if num_part > len(sizes):
         raise ValueError("num_part cannot be greater than the domain size of all set sizes")
 
-    # If number of partitions is 2, then simply find the upper bound
-    # of the first partition.
     if num_part == 2:
         total_nfps, u = min((nfps[0, u1] + nfps[u1 + 1, len(sizes) - 1], u1) for u1 in range(0, len(sizes) - 1))
         return (
@@ -130,27 +85,17 @@ def _compute_best_partitions(num_part, sizes, nfps):
             None,
         )
 
-    # Initialize subproblem total NFPs.
     cost = np.zeros((len(sizes), num_part - 2))
 
-    # Note: p is the number of partitions in the subproblem.
-    # p2i translates the number of partition into the index in the matrix.
     p2i = lambda p: p - 2
 
-    # Compute p >= 2 until before p = num_part.
     for p in range(2, num_part):
-        # Compute best partition for subproblems with increasing
-        # max index u, starting from the smallest possible u given the p.
-        # The smallest possible u can be considered as the max index that
-        # generates p partitions each with only one size.
         for u in range(p - 1, len(sizes)):
             if p == 2:
                 cost[u, p2i(p)] = min(nfps[0, u1] + nfps[u1 + 1, u] for u1 in range(u))
             else:
                 cost[u, p2i(p)] = min(cost[u1, p2i(p - 1)] + nfps[u1 + 1, u] for u1 in range((p - 1) - 1, u))
     p = num_part
-    # Find the optimal upper bound index of the 2nd right-most partition given
-    # the number of partitions (p).
     total_nfps, u = min(
         (cost[u1, p2i(p - 1)] + nfps[u1 + 1, len(sizes) - 1], u1) for u1 in range((p - 1) - 1, len(sizes) - 1)
     )
@@ -158,11 +103,7 @@ def _compute_best_partitions(num_part, sizes, nfps):
         (sizes[u + 1], sizes[-1]),
     ]
     p -= 1
-    # Back track to find the best partitions.
     while p > 1:
-        # Find the optimal upper bound index of the 2nd right-most partition
-        # givne the number of partitions (p) and upper bound index (u) in this
-        # sub-problem.
         _, u1_best = min((cost[u1, p2i(p)] + nfps[u1 + 1, u], u1) for u1 in range((p - 1) - 1, u))
         partitions.insert(0, (sizes[u1_best + 1], sizes[u]))
         u = u1_best

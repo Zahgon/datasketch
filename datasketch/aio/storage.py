@@ -1,9 +1,3 @@
-"""Async storage backends for MinHash LSH.
-
-This module provides async storage implementations for use with AsyncMinHashLSH:
-- AsyncMongoListStorage / AsyncMongoSetStorage: MongoDB storage via motor
-- AsyncRedisListStorage / AsyncRedisSetStorage: Redis storage via redis.asyncio
-"""
 
 import asyncio
 import os
@@ -12,8 +6,6 @@ from itertools import chain
 
 from datasketch.storage import OrderedStorage, Storage, UnorderedStorage, _random_name
 
-# RedisStorage is only available when redis package is installed (optional dependency)
-# Import it conditionally to avoid ImportError when redis is not installed
 try:
     from datasketch.storage import RedisStorage
 except ImportError:
@@ -82,11 +74,11 @@ if motor is not None and ReturnDocument is not None:
 
         @property
         def batch_size(self):
-            return self._batch_size
+            pass
 
         @batch_size.setter
         def batch_size(self, value):
-            self._batch_size = value
+            pass
 
         async def execute_command(self, **kwargs):
             command = kwargs.pop("command")
@@ -127,26 +119,6 @@ if motor is not None and ReturnDocument is not None:
             await self.execute_command(val=kwargs["val"], command="delete_by_val")
 
     class AsyncMongoStorage:
-        """Base class for asynchronous MongoDB-based storage containers.
-
-        :param dict config: MongoDB storage units require a configuration
-            of the form::
-
-                storage_config = {"type": "aiomongo", "mongo": {"host": "localhost", "port": 27017}}
-
-            one can refer to system environment variables via::
-
-                storage_config={
-                    'type': 'aiomongo',
-                    'mongo': {
-                        'host': {'env': 'MONGO_HOSTNAME',
-                                 'default':'localhost'},
-                        'port': 27017}
-                    }
-                }
-
-        :param bytes name: see :class:`datasketch.storage.RedisStorage` (default = None).
-        """
 
         def __init__(self, config, name=None):
             if config["type"] != "aiomongo":
@@ -183,26 +155,23 @@ if motor is not None and ReturnDocument is not None:
             self._buffer = AsyncMongoBuffer(self._collection, self._batch_size)
 
         async def close(self):
-            fs = (self._buffer.execute(command) for command in ("insert", "delete_by_key", "delete_by_val"))
-            await asyncio.gather(*fs)
-            self._mongo_client.close()
+            pass
 
         @property
         def batch_size(self):
-            return self._batch_size
+            pass
 
         @batch_size.setter
         def batch_size(self, value):
-            self._batch_size = value
-            self._buffer.batch_size = value
+            pass
 
         @property
         def initialized(self):
-            return self._initialized
+            pass
 
         @property
         def mongo_param(self):
-            return self._mongo_param
+            pass
 
         @staticmethod
         def _parse_config(config):
@@ -227,7 +196,7 @@ if motor is not None and ReturnDocument is not None:
 
     class AsyncMongoListStorage(OrderedStorage, AsyncMongoStorage):
         async def keys(self):
-            return [doc["key"] async for doc in self._collection.find(projection={"_id": False, "vals": False})]
+            pass
 
         async def get(self, key: str):
             return list(
@@ -263,24 +232,19 @@ if motor is not None and ReturnDocument is not None:
             pass
 
         async def size(self):
-            return await self._collection.count_documents({})
+            pass
 
         async def itemcounts(self):
-            return {
-                doc["_id"]: doc["count"]
-                async for doc in self._collection.aggregate([{"$group": {"_id": "$key", "count": {"$sum": 1}}}])
-            }
+            pass
 
         async def has_key(self, key):
             return bool(await self._collection.find_one({"key": key}))
 
         async def getmany(self, *keys):
-            return await asyncio.gather(*(self.get(key) for key in keys))
+            pass
 
         async def status(self):
-            status = self._parse_config(self.config["mongo"])
-            status.update({"keyspace_size": await self.size()})
-            return status
+            pass
 
         async def empty_buffer(self):
             fs = (self._buffer.execute(command) for command in ("insert", "delete_by_key", "delete_by_val"))
@@ -308,8 +272,6 @@ if motor is not None and ReturnDocument is not None:
                 await self._collection.find_one_and_delete({"key": key, "vals": val})
 
 
-# Redis-based async storage classes are only defined when both redis package
-# and RedisStorage are available (optional dependencies)
 if redis is not None and RedisStorage is not None:
 
     class AsyncRedisBuffer(redis.client.Pipeline):
@@ -321,11 +283,11 @@ if redis is not None and RedisStorage is not None:
 
         @property
         def buffer_size(self):
-            return self._buffer_size
+            pass
 
         @buffer_size.setter
         def buffer_size(self, value):
-            self._buffer_size = value
+            pass
 
         async def execute_command(self, *args, **kwargs):
             if len(self.command_stack) >= self._buffer_size:
@@ -349,32 +311,27 @@ if redis is not None and RedisStorage is not None:
             self._initialized = True
 
         async def close(self):
-            await self._redis.aclose()
+            pass
 
         @property
         def initialized(self):
-            return self._initialized
+            pass
 
     class AsyncRedisListStorage(OrderedStorage, AsyncRedisStorage):
         async def keys(self):
-            return await self._redis.hkeys(self._name)  # type: ignore
+            pass
 
         async def redis_keys(self):
-            return await self._redis.hvals(self._name)  # type: ignore
+            pass
 
         def status(self):
-            status = self._parse_config(self.config["redis"])
-            status.update(Storage.status(self))
-            return status
+            pass
 
         async def get(self, key):
             return await self._get_items(self._redis, self.redis_key(key))
 
         async def getmany(self, *keys):
-            pipe = self._redis.pipeline()
-            for key in keys:
-                pipe.lrange(self.redis_key(key), 0, -1)
-            return await pipe.execute()
+            pass
 
         @staticmethod
         async def _get_items(r, k):
@@ -402,10 +359,6 @@ if redis is not None and RedisStorage is not None:
                     await self._redis.hdel(self._name, redis_key)  # type: ignore
 
         async def insert(self, key, *vals, **kwargs):
-            # Using buffer=True outside of an `insertion_session`
-            # could lead to inconsistencies, because those
-            # insertion will not be processed until the
-            # buffer is cleared
             buffer = kwargs.pop("buffer", False)
             if buffer:
                 await self._insert(self._buffer, key, *vals)
@@ -418,27 +371,20 @@ if redis is not None and RedisStorage is not None:
             await r.rpush(redis_key, *values)
 
         async def size(self):
-            return await self._redis.hlen(self._name)  # type: ignore
+            pass
 
         async def itemcounts(self):
-            pipe = self._redis.pipeline()
-            pipe.multi()
-            ks = await self.keys()
-            for k in ks:
-                await self._get_len(pipe, self.redis_key(k))
-            return dict(zip(ks, await pipe.execute()))
+            pass
 
         @staticmethod
         async def _get_len(r, k):
-            return await r.llen(k)
+            pass
 
         async def has_key(self, key):
             return await self._redis.hexists(self._name, key)  # type: ignore
 
         async def empty_buffer(self):
             await self._buffer.execute()
-            # To avoid broken pipes, recreate the connection
-            # objects upon emptying the buffer
             self.__init__(self.config, name=self._name)
 
     class AsyncRedisSetStorage(UnorderedStorage, AsyncRedisListStorage):
@@ -447,10 +393,7 @@ if redis is not None and RedisStorage is not None:
             return await r.smembers(k)
 
         async def getmany(self, *keys):
-            pipe = self._redis.pipeline()
-            for key in keys:
-                pipe.smembers(self.redis_key(key))
-            return await pipe.execute()
+            pass
 
         async def remove_val(self, key, val, **kwargs):
             buffer = kwargs.pop("buffer", False)
@@ -469,4 +412,4 @@ if redis is not None and RedisStorage is not None:
 
         @staticmethod
         async def _get_len(r, k):
-            return await r.scard(k)
+            pass
